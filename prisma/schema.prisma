@@ -1,0 +1,760 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum WorkStatus {
+  DRAFT
+  PUBLISHED
+  SUPPRESSED
+  MERGED
+}
+
+enum WorkType {
+  ARTICLE
+  THESIS
+  DISSERTATION
+  CONFERENCE_PAPER
+  BOOK
+  CHAPTER
+  PREPRINT
+  REPORT
+  DATASET
+  OTHER
+}
+
+enum Access {
+  OPEN
+  RESTRICTED
+  UNKNOWN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum InstitutionStatus {
+  PENDING
+  VERIFIED
+  SUSPENDED
+}
+
+enum RoleScope {
+  PLATFORM
+  INSTITUTION
+}
+
+enum RoleKey {
+  MODERATOR
+  ADMIN
+  CURATOR
+  INSTITUTION_ADMIN
+}
+
+enum PermissionKey {
+  CATALOG_REVIEW
+  CATALOG_PUBLISH
+  SOURCE_MANAGE
+  INSTITUTION_VERIFY
+  PLATFORM_GRANT_MANAGE
+  AUDIT_READ
+  INSTITUTION_SUBMIT
+  INSTITUTION_GRANT_MANAGE
+}
+
+enum SourceKind {
+  OPEN_ALEX
+  CROSSREF
+  SEMANTIC_SCHOLAR
+  DATACITE
+  REPOSITORY
+  PUBLISHER
+  MANUAL
+}
+
+enum UploadStatus {
+  PENDING
+  CLEAN
+  QUARANTINED
+  DELETED
+}
+
+enum MemberKind {
+  STUDENT
+  RESEARCHER
+}
+
+enum AccountTokenPurpose {
+  REGISTER
+  RESET_PASSWORD
+}
+
+enum SubmissionStatus {
+  DRAFT
+  SUBMITTED
+  CHANGES_REQUESTED
+  APPROVED
+  REJECTED
+}
+
+enum DepositStatus {
+  PENDING
+  REGISTERED
+}
+
+model User {
+  id              String               @id @default(uuid()) @db.Uuid
+  email           String?              @db.VarChar(254)
+  normalizedEmail String?              @unique @map("normalized_email") @db.VarChar(254)
+  verifiedAt      DateTime?            @map("verified_at") @db.Timestamptz(3)
+  status          AccountStatus        @default(ACTIVE)
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  closedAt        DateTime?            @map("closed_at") @db.Timestamptz(3)
+  sessions        Session[]
+  grants          RoleGrant[]          @relation("GrantedUser")
+  displayName     String?              @map("display_name") @db.VarChar(120)
+  memberKind      MemberKind           @default(STUDENT) @map("member_kind")
+  passwordHash    String?              @map("password_hash") @db.VarChar(200)
+  researcher      Researcher?
+  totp            Authenticator?
+  issuedGrants    RoleGrant[]          @relation("GrantIssuer")
+  bookmarks       Bookmark[]
+  collections     ResearchCollection[]
+  readingHistory  ReadingHistory[]
+  searchHistory   SearchHistory[]
+  uploads         UploadedDocument[]
+  submissions     PaperSubmission[]    @relation("PaperSubmitter")
+  reviews         PaperSubmission[]    @relation("PaperReviewer")
+
+  @@map("users")
+}
+
+model Session {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  tokenHash     String    @unique @map("token_hash") @db.Char(64)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(3)
+  mfaVerifiedAt DateTime? @map("mfa_verified_at") @db.Timestamptz(3)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Role {
+  key         RoleKey          @id
+  scope       RoleScope
+  permissions RolePermission[]
+  grants      RoleGrant[]
+
+  @@unique([key, scope])
+  @@map("roles")
+}
+
+model Permission {
+  key   PermissionKey    @id
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleKey       RoleKey       @map("role_key")
+  permissionKey PermissionKey @map("permission_key")
+  role          Role          @relation(fields: [roleKey], references: [key], onDelete: Cascade)
+  permission    Permission    @relation(fields: [permissionKey], references: [key], onDelete: Restrict)
+
+  @@id([roleKey, permissionKey])
+  @@index([permissionKey])
+  @@map("role_permissions")
+}
+
+model RoleGrant {
+  id            String       @id @default(uuid()) @db.Uuid
+  userId        String       @map("user_id") @db.Uuid
+  roleKey       RoleKey      @map("role_key")
+  scope         RoleScope
+  institutionId String?      @map("institution_id") @db.Uuid
+  grantedById   String?      @map("granted_by_id") @db.Uuid
+  grantedAt     DateTime     @default(now()) @map("granted_at") @db.Timestamptz(3)
+  revokedAt     DateTime?    @map("revoked_at") @db.Timestamptz(3)
+  user          User         @relation("GrantedUser", fields: [userId], references: [id], onDelete: Restrict)
+  grantedBy     User?        @relation("GrantIssuer", fields: [grantedById], references: [id], onDelete: SetNull)
+  role          Role         @relation(fields: [roleKey, scope], references: [key, scope], onDelete: Restrict)
+  institution   Institution? @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+
+  @@index([userId, revokedAt])
+  @@index([institutionId, revokedAt])
+  @@index([roleKey, scope])
+  @@index([grantedById])
+  @@map("role_grants")
+}
+
+model Institution {
+  id                 String              @id @default(uuid()) @db.Uuid
+  slug               String              @unique @db.VarChar(120)
+  displayName        String              @map("display_name") @db.VarChar(250)
+  normalizedName     String              @map("normalized_name") @db.VarChar(250)
+  ror                String?             @unique @db.VarChar(9)
+  country            String              @db.Char(2)
+  description        String?             @db.Text
+  province           String?             @db.VarChar(120)
+  website            String?             @db.VarChar(2048)
+  isPublic           Boolean             @default(false) @map("is_public")
+  status             InstitutionStatus   @default(PENDING)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  aliases            InstitutionAlias[]
+  departments        Department[]
+  affiliations       AuthorAffiliation[]
+  profileResearchers Researcher[]
+  works              WorkInstitution[]
+  grants             RoleGrant[]
+  sources            ExternalSource[]
+
+  @@index([isPublic, normalizedName, id])
+  @@index([country, province])
+  @@map("institutions")
+}
+
+model InstitutionAlias {
+  institutionId  String      @map("institution_id") @db.Uuid
+  language       String      @db.VarChar(35)
+  name           String      @db.VarChar(250)
+  normalizedName String      @map("normalized_name") @db.VarChar(250)
+  institution    Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  @@id([institutionId, language, normalizedName])
+  @@index([normalizedName(ops: raw("gin_trgm_ops"))], type: Gin, map: "institution_alias_name_trigram")
+  @@map("institution_aliases")
+}
+
+model Department {
+  id                 String              @id @default(uuid()) @db.Uuid
+  institutionId      String              @map("institution_id") @db.Uuid
+  slug               String              @db.VarChar(120)
+  name               String              @db.VarChar(250)
+  normalizedName     String              @map("normalized_name") @db.VarChar(250)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  institution        Institution         @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  affiliations       AuthorAffiliation[]
+  profileResearchers Researcher[]
+
+  @@unique([id, institutionId])
+  @@unique([institutionId, slug])
+  @@unique([institutionId, normalizedName])
+  @@map("departments")
+}
+
+model Researcher {
+  id                   String       @id @default(uuid()) @db.Uuid
+  slug                 String       @unique @db.VarChar(120)
+  displayName          String       @map("display_name") @db.VarChar(250)
+  normalizedName       String       @map("normalized_name") @db.VarChar(250)
+  verifiedAt           DateTime?    @map("verified_at") @db.Timestamptz(3)
+  orcidAuthenticatedAt DateTime?    @map("orcid_authenticated_at") @db.Timestamptz(3)
+  publicBio            String?      @map("public_bio") @db.VarChar(4000)
+  orcid                String?      @unique @db.Char(19)
+  isPublic             Boolean      @default(false) @map("is_public")
+  createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  author               Author?
+  ownerId              String?      @unique @map("owner_id") @db.Uuid
+  institutionId        String?      @map("institution_id") @db.Uuid
+  departmentId         String?      @map("department_id") @db.Uuid
+  interests            String[]     @default([])
+  academicLinks        Json?        @map("academic_links")
+  publications         Json?
+  owner                User?        @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  institution          Institution? @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  department           Department?  @relation(fields: [departmentId, institutionId], references: [id, institutionId], onDelete: Restrict)
+
+  @@index([institutionId])
+  @@index([departmentId, institutionId])
+  @@index([isPublic, normalizedName, id])
+  @@map("researchers")
+}
+
+model Author {
+  id           String        @id @default(uuid()) @db.Uuid
+  researcherId String?       @unique @map("researcher_id") @db.Uuid
+  displayName  String        @map("display_name") @db.VarChar(250)
+  corporate    Boolean       @default(false)
+  researcher   Researcher?   @relation(fields: [researcherId], references: [id], onDelete: Restrict)
+  papers       PaperAuthor[]
+
+  @@map("authors")
+}
+
+model Work {
+  id               String                @id @default(uuid()) @db.Uuid
+  slug             String                @unique @db.VarChar(120)
+  title            String                @db.VarChar(1000)
+  abstract         String?               @db.Text
+  language         String                @db.VarChar(35)
+  type             WorkType
+  status           WorkStatus            @default(DRAFT)
+  publicationYear  Int?                  @map("publication_year")
+  publicationMonth Int?                  @map("publication_month")
+  publicationDay   Int?                  @map("publication_day")
+  venue            String?               @db.VarChar(250)
+  publisher        String?               @db.VarChar(250)
+  series           String?               @db.VarChar(250)
+  editors          String[]              @default([])
+  volume           String?               @db.VarChar(40)
+  issue            String?               @db.VarChar(80)
+  pages            String?               @db.VarChar(80)
+  access           Access                @default(UNKNOWN)
+  fingerprint      String?               @unique @db.Char(64)
+  version          Int                   @default(1)
+  publishedAt      DateTime?             @map("published_at") @db.Timestamptz(3)
+  mergedIntoId     String?               @map("merged_into_id") @db.Uuid
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  mergedInto       Work?                 @relation("WorkMerge", fields: [mergedIntoId], references: [id], onDelete: Restrict)
+  mergedWorks      Work[]                @relation("WorkMerge")
+  authors          PaperAuthor[]
+  institutions     WorkInstitution[]
+  identifiers      WorkIdentifier[]
+  titles           WorkTitle[]
+  locations        WorkLocation[]
+  categories       WorkCategory[]
+  keywords         WorkKeyword[]
+  outgoing         Citation[]            @relation("Citing")
+  incoming         Citation[]            @relation("Cited")
+  observations     CitationObservation[]
+  bookmarks        Bookmark[]
+  readingHistory   ReadingHistory[]
+  searchDocument   SearchDocument?
+  uploads          UploadedDocument[]
+  sourceRecords    SourceRecord[]
+  revisions        PaperSubmission[]
+  doiDeposit       DoiDeposit?
+
+  @@index([status, publicationYear, publicationMonth, publicationDay, id])
+  @@index([status, type, publicationYear, id])
+  @@index([mergedIntoId])
+  @@map("works")
+}
+
+model WorkIdentifier {
+  scheme          String @db.VarChar(80)
+  normalizedValue String @map("normalized_value") @db.VarChar(512)
+  displayValue    String @map("display_value") @db.VarChar(512)
+  workId          String @map("work_id") @db.Uuid
+  work            Work   @relation(fields: [workId], references: [id], onDelete: Restrict)
+
+  @@id([scheme, normalizedValue])
+  @@index([workId])
+  @@map("work_identifiers")
+}
+
+model WorkTitle {
+  workId         String @map("work_id") @db.Uuid
+  language       String @db.VarChar(35)
+  title          String @db.VarChar(1000)
+  normalizedHash String @map("normalized_hash") @db.Char(64)
+  work           Work   @relation(fields: [workId], references: [id], onDelete: Cascade)
+
+  @@id([workId, language, normalizedHash])
+  @@map("work_titles")
+}
+
+model WorkLocation {
+  id      String  @id @default(uuid()) @db.Uuid
+  workId  String  @map("work_id") @db.Uuid
+  url     String  @db.VarChar(2048)
+  urlHash String  @map("url_hash") @db.Char(64)
+  access  Access
+  license String? @db.VarChar(255)
+  active  Boolean @default(true)
+  work    Work    @relation(fields: [workId], references: [id], onDelete: Cascade)
+
+  @@unique([workId, urlHash])
+  @@map("work_locations")
+}
+
+model PaperAuthor {
+  id           String              @id @default(uuid()) @db.Uuid
+  workId       String              @map("work_id") @db.Uuid
+  authorId     String              @map("author_id") @db.Uuid
+  position     Int
+  byline       String              @db.VarChar(250)
+  citationName String?             @map("citation_name") @db.VarChar(250)
+  work         Work                @relation(fields: [workId], references: [id], onDelete: Restrict)
+  author       Author              @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  affiliations AuthorAffiliation[]
+
+  @@unique([workId, position])
+  @@unique([workId, authorId])
+  @@index([authorId, workId])
+  @@map("paper_authors")
+}
+
+model AuthorAffiliation {
+  id            String      @id @default(uuid()) @db.Uuid
+  paperAuthorId String      @map("paper_author_id") @db.Uuid
+  institutionId String      @map("institution_id") @db.Uuid
+  departmentId  String?     @map("department_id") @db.Uuid
+  reportedName  String?     @map("reported_name") @db.VarChar(250)
+  paperAuthor   PaperAuthor @relation(fields: [paperAuthorId], references: [id], onDelete: Cascade)
+  institution   Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  department    Department? @relation(fields: [departmentId, institutionId], references: [id, institutionId], onDelete: Restrict)
+
+  @@index([paperAuthorId])
+  @@index([institutionId, departmentId])
+  @@map("author_affiliations")
+}
+
+model WorkInstitution {
+  workId        String      @map("work_id") @db.Uuid
+  institutionId String      @map("institution_id") @db.Uuid
+  work          Work        @relation(fields: [workId], references: [id], onDelete: Cascade)
+  institution   Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+
+  @@id([workId, institutionId])
+  @@index([institutionId, workId])
+  @@map("work_institutions")
+}
+
+model Category {
+  id    String         @id @default(uuid()) @db.Uuid
+  slug  String         @unique @db.VarChar(120)
+  name  String         @db.VarChar(160)
+  works WorkCategory[]
+
+  @@map("categories")
+}
+
+model Keyword {
+  id             String        @id @default(uuid()) @db.Uuid
+  label          String        @db.VarChar(160)
+  normalizedText String        @unique @map("normalized_text") @db.VarChar(160)
+  works          WorkKeyword[]
+
+  @@map("keywords")
+}
+
+model WorkCategory {
+  workId     String   @map("work_id") @db.Uuid
+  categoryId String   @map("category_id") @db.Uuid
+  work       Work     @relation(fields: [workId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@id([workId, categoryId])
+  @@index([categoryId, workId])
+  @@map("work_categories")
+}
+
+model WorkKeyword {
+  workId    String  @map("work_id") @db.Uuid
+  keywordId String  @map("keyword_id") @db.Uuid
+  work      Work    @relation(fields: [workId], references: [id], onDelete: Cascade)
+  keyword   Keyword @relation(fields: [keywordId], references: [id], onDelete: Restrict)
+
+  @@id([workId, keywordId])
+  @@index([keywordId, workId])
+  @@map("work_keywords")
+}
+
+model Citation {
+  citingWorkId String             @map("citing_work_id") @db.Uuid
+  citedWorkId  String             @map("cited_work_id") @db.Uuid
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  citing       Work               @relation("Citing", fields: [citingWorkId], references: [id], onDelete: Restrict)
+  cited        Work               @relation("Cited", fields: [citedWorkId], references: [id], onDelete: Restrict)
+  evidence     CitationEvidence[]
+
+  @@id([citingWorkId, citedWorkId])
+  @@index([citedWorkId, citingWorkId])
+  @@map("citations")
+}
+
+model CitationEvidence {
+  citingWorkId String         @map("citing_work_id") @db.Uuid
+  citedWorkId  String         @map("cited_work_id") @db.Uuid
+  sourceId     String         @map("source_id") @db.Uuid
+  observedAt   DateTime       @default(now()) @map("observed_at") @db.Timestamptz(3)
+  citation     Citation       @relation(fields: [citingWorkId, citedWorkId], references: [citingWorkId, citedWorkId], onDelete: Cascade)
+  source       ExternalSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@id([citingWorkId, citedWorkId, sourceId])
+  @@index([sourceId])
+  @@map("citation_evidence")
+}
+
+model CitationObservation {
+  workId     String         @map("work_id") @db.Uuid
+  sourceId   String         @map("source_id") @db.Uuid
+  count      Int
+  observedAt DateTime       @map("observed_at") @db.Timestamptz(3)
+  work       Work           @relation(fields: [workId], references: [id], onDelete: Cascade)
+  source     ExternalSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@id([workId, sourceId, observedAt])
+  @@index([sourceId, workId, observedAt(sort: Desc)])
+  @@map("citation_observations")
+}
+
+model Bookmark {
+  userId      String           @map("user_id") @db.Uuid
+  workId      String           @map("work_id") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  work        Work             @relation(fields: [workId], references: [id], onDelete: Restrict)
+  collections CollectionItem[]
+
+  @@id([userId, workId])
+  @@index([userId, createdAt(sort: Desc), workId(sort: Desc)])
+  @@index([workId])
+  @@map("bookmarks")
+}
+
+model SearchDocument {
+  workId       String   @id @map("work_id") @db.Uuid
+  titleText    String   @map("title_text") @db.Text
+  authorText   String   @map("author_text") @db.Text
+  keywordText  String   @map("keyword_text") @db.Text
+  abstractText String   @map("abstract_text") @db.Text
+  metadataText String   @map("metadata_text") @db.Text
+  phraseFields String[] @map("phrase_fields")
+  work         Work     @relation(fields: [workId], references: [id], onDelete: Cascade)
+
+  @@index([abstractText(ops: raw("gist_trgm_ops"))], type: Gist, map: "work_search_abstract_similarity")
+  @@map("work_search_documents")
+}
+
+model SearchHistory {
+  userId    String   @map("user_id") @db.Uuid
+  key       String   @db.Char(64)
+  query     String   @db.VarChar(200)
+  author    String   @db.VarChar(150)
+  phrase    Boolean  @default(false)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
+  @@index([userId, updatedAt(sort: Desc), key])
+  @@index([updatedAt])
+  @@map("search_history")
+}
+
+model ReadingHistory {
+  userId       String   @map("user_id") @db.Uuid
+  workId       String   @map("work_id") @db.Uuid
+  lastViewedAt DateTime @default(now()) @map("last_viewed_at") @db.Timestamptz(3)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  work         Work     @relation(fields: [workId], references: [id], onDelete: Restrict)
+
+  @@id([userId, workId])
+  @@index([userId, lastViewedAt(sort: Desc), workId(sort: Desc)])
+  @@index([workId])
+  @@map("reading_history")
+}
+
+model PaperSubmission {
+  id          String           @id @default(uuid()) @db.Uuid
+  ownerId     String           @map("owner_id") @db.Uuid
+  workId      String?          @map("work_id") @db.Uuid
+  baseVersion Int?             @map("base_version")
+  metadata    Json
+  version     Int              @default(1)
+  status      SubmissionStatus @default(DRAFT)
+  reviewerId  String?          @map("reviewer_id") @db.Uuid
+  reviewNote  String?          @map("review_note") @db.VarChar(500)
+  reviewedAt  DateTime?        @map("reviewed_at") @db.Timestamptz(3)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  owner       User             @relation("PaperSubmitter", fields: [ownerId], references: [id], onDelete: Restrict)
+  reviewer    User?            @relation("PaperReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  work        Work?            @relation(fields: [workId], references: [id], onDelete: Restrict)
+  pdf         SubmissionPdf?
+
+  @@index([ownerId, updatedAt, id])
+  @@index([status, updatedAt, id])
+  @@index([workId])
+  @@index([reviewerId])
+  @@map("paper_submissions")
+}
+
+model SubmissionPdf {
+  id           String          @id @default(uuid()) @db.Uuid
+  submissionId String          @unique @map("submission_id") @db.Uuid
+  filename     String          @db.VarChar(250)
+  sha256       String          @db.Char(64)
+  bytes        Bytes           @db.ByteA
+  sizeBytes    Int             @map("size_bytes")
+  rights       String          @db.VarChar(1000)
+  scannedAt    DateTime        @map("scanned_at") @db.Timestamptz(3)
+  submission   PaperSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@map("submission_pdfs")
+}
+
+model DoiDeposit {
+  workId      String        @id @map("work_id") @db.Uuid
+  doi         String        @unique @db.VarChar(512)
+  licenseMode String        @map("license_mode") @db.VarChar(16)
+  leaseUntil  DateTime?     @map("lease_until") @db.Timestamptz(3)
+  metadata    Json
+  status      DepositStatus @default(PENDING)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  work        Work          @relation(fields: [workId], references: [id], onDelete: Restrict)
+
+  @@map("doi_deposits")
+}
+
+model UploadedDocument {
+  id        String       @id @default(uuid()) @db.Uuid
+  ownerId   String       @map("owner_id") @db.Uuid
+  workId    String?      @map("work_id") @db.Uuid
+  objectKey String       @unique @map("object_key") @db.VarChar(150)
+  filename  String       @db.VarChar(250)
+  mediaType String       @map("media_type") @db.VarChar(120)
+  sha256    String       @db.Char(64)
+  sizeBytes Int          @map("size_bytes")
+  status    UploadStatus @default(PENDING)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  owner     User         @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  work      Work?        @relation(fields: [workId], references: [id], onDelete: Restrict)
+
+  @@index([ownerId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([workId])
+  @@index([status, createdAt])
+  @@map("uploaded_documents")
+}
+
+model ExternalSource {
+  id            String                @id @default(uuid()) @db.Uuid
+  slug          String                @unique @db.VarChar(120)
+  name          String                @db.VarChar(250)
+  kind          SourceKind
+  homepage      String?               @db.VarChar(2048)
+  institutionId String?               @map("institution_id") @db.Uuid
+  enabled       Boolean               @default(false)
+  secretRef     String?               @map("secret_ref") @db.VarChar(250)
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  institution   Institution?          @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  records       SourceRecord[]
+  evidence      CitationEvidence[]
+  observations  CitationObservation[]
+
+  @@index([institutionId])
+  @@map("external_sources")
+}
+
+model SourceRecord {
+  originalUrl      String?        @map("original_url") @db.VarChar(2048)
+  evidence         Json?
+  publicDisplay    Boolean        @default(true) @map("public_display")
+  canonical        Boolean        @default(true)
+  sourceId         String         @map("source_id") @db.Uuid
+  externalRecordId String         @map("external_record_id") @db.VarChar(512)
+  workId           String         @map("work_id") @db.Uuid
+  retrievedAt      DateTime       @default(now()) @map("retrieved_at") @db.Timestamptz(3)
+  tombstonedAt     DateTime?      @map("tombstoned_at") @db.Timestamptz(3)
+  source           ExternalSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  work             Work           @relation(fields: [workId], references: [id], onDelete: Restrict)
+
+  @@id([sourceId, externalRecordId])
+  @@index([workId, tombstonedAt])
+  @@map("source_records")
+}
+
+model AccountToken {
+  digest    String              @id @db.Char(64)
+  email     String              @db.VarChar(254)
+  purpose   AccountTokenPurpose
+  expiresAt DateTime            @map("expires_at") @db.Timestamptz(3)
+
+  @@index([email, purpose])
+  @@index([expiresAt])
+  @@map("account_tokens")
+}
+
+model AuthMail {
+  id          String    @id @default(uuid()) @db.Uuid
+  payload     String    @db.Text
+  availableAt DateTime  @default(now()) @map("available_at") @db.Timestamptz(3)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  leaseUntil  DateTime? @map("lease_until") @db.Timestamptz(3)
+  leaseId     String?   @map("lease_id") @db.Uuid
+  attempts    Int       @default(0)
+
+  @@index([availableAt, expiresAt])
+  @@index([expiresAt])
+  @@map("auth_mail")
+}
+
+model AuthThrottle {
+  key       String   @id @db.Char(64)
+  count     Int
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("auth_throttles")
+}
+
+model Authenticator {
+  userId   String @id @map("user_id") @db.Uuid
+  secret   String @db.VarChar(250)
+  lastStep BigInt @default(-1) @map("last_step")
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("authenticators")
+}
+
+model AuditEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  actorId   String   @map("actor_id") @db.Uuid
+  action    String   @db.VarChar(80)
+  targetId  String   @map("target_id") @db.Uuid
+  reason    String?  @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([actorId, createdAt])
+  @@index([targetId, createdAt])
+  @@map("audit_events")
+}
+
+model ResearchCollection {
+  id        String           @id @default(uuid()) @db.Uuid
+  ownerId   String           @map("owner_id") @db.Uuid
+  name      String           @db.VarChar(120)
+  nameKey   String           @map("name_key") @db.VarChar(120)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  owner     User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  items     CollectionItem[]
+
+  @@unique([id, ownerId])
+  @@unique([ownerId, nameKey])
+  @@map("research_collections")
+}
+
+model CollectionItem {
+  collectionId String             @map("collection_id") @db.Uuid
+  ownerId      String             @map("owner_id") @db.Uuid
+  workId       String             @map("work_id") @db.Uuid
+  addedAt      DateTime           @default(now()) @map("added_at") @db.Timestamptz(3)
+  collection   ResearchCollection @relation(fields: [collectionId, ownerId], references: [id, ownerId], onDelete: Cascade)
+  bookmark     Bookmark           @relation(fields: [ownerId, workId], references: [userId, workId], onDelete: Cascade)
+
+  @@id([collectionId, workId])
+  @@index([collectionId, addedAt(sort: Desc), workId(sort: Desc)])
+  @@index([ownerId, workId])
+  @@map("collection_items")
+}

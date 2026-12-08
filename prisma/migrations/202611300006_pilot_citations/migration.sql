@@ -1,0 +1,4 @@
+ALTER TABLE "works"
+    ADD COLUMN "publisher" VARCHAR(250),
+    ADD COLUMN "series" VARCHAR(250),
+    ADD COLUMN "editors" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

@@ -1,0 +1,98 @@
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: afghanscholar
+      POSTGRES_USER: afghanscholar
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, afghanscholar, -d, afghanscholar]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+
+  migrate:
+    build:
+      context: .
+      target: tools
+    environment:
+      DEPLOY_ROLE: migrate
+      DATABASE_URL_FILE: /run/secrets/migrate_database_url
+    secrets: [migrate_database_url]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    build:
+      context: .
+      target: runtime
+    restart: unless-stopped
+    environment:
+      DEPLOY_ROLE: app
+      APP_ORIGIN: ${APP_ORIGIN:?Set your HTTPS application origin}
+      DATABASE_URL_FILE: /run/secrets/app_database_url
+      AUTH_ENCRYPTION_KEY_FILE: /run/secrets/auth_encryption_key
+      API_CURSOR_SECRET_FILE: /run/secrets/api_cursor_secret
+      PDF_CLAMAV_HOST: scanner
+      CROSSREF_MAILTO: ${CROSSREF_MAILTO:-}
+    env_file:
+      - path: ./deploy/app.env
+        required: false
+    secrets: [app_database_url, auth_encryption_key, api_cursor_secret]
+    ports: ["127.0.0.1:${APP_PORT:-3000}:3000"]
+    volumes: [image-cache:/app/.next/cache]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      scanner:
+        condition: service_started
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 6s
+      retries: 4
+
+  mailer:
+    build:
+      context: .
+      target: tools
+    user: node
+    command: [npm, run, auth:mail]
+    restart: unless-stopped
+    environment:
+      DEPLOY_ROLE: mailer
+      APP_ORIGIN: ${APP_ORIGIN:?Set your HTTPS application origin}
+      AUTH_MAIL_FROM: ${AUTH_MAIL_FROM:?Set your approved sender}
+      DATABASE_URL_FILE: /run/secrets/app_database_url
+      AUTH_ENCRYPTION_KEY_FILE: /run/secrets/auth_encryption_key
+      AUTH_SMTP_URL_FILE: /run/secrets/auth_smtp_url
+    secrets: [app_database_url, auth_encryption_key, auth_smtp_url]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  scanner:
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    volumes: [clamav-data:/var/lib/clamav]
+
+volumes:
+  postgres-data:
+  image-cache:
+  clamav-data:
+
+secrets:
+  postgres_password: {file: ./.secrets/postgres_password}
+  app_database_url: {file: ./.secrets/app_database_url}
+  migrate_database_url: {file: ./.secrets/migrate_database_url}
+  auth_encryption_key: {file: ./.secrets/auth_encryption_key}
+  api_cursor_secret: {file: ./.secrets/api_cursor_secret}
+  auth_smtp_url: {file: ./.secrets/auth_smtp_url}

@@ -1,0 +1,115 @@
+[
+  {
+    "id": "311",
+    "slug": "pilot-kabul-academic-burnout",
+    "type": "ARTICLE",
+    "language": "fa-AF",
+    "title": "تأثیر فرسودگی تحصیلی بر عملکرد تحصیلی محصلان پوهنتون کابل",
+    "englishTitle": "The Impact of Academic Burnout on the Academic Performance of Students at Kabul University",
+    "authors": [
+      {
+        "name": "ذاکر قاسمی",
+        "citationName": "قاسمی, ذاکر",
+        "department": "Pedagogy"
+      },
+      {
+        "name": "محمدطاهر طاهر",
+        "citationName": "طاهر, محمدطاهر",
+        "department": "Pedagogy"
+      }
+    ],
+    "venue": "Journal of Social Sciences - Kabul University",
+    "year": 2025,
+    "volume": "8",
+    "issue": "1",
+    "pages": [
+      "129",
+      "144"
+    ],
+    "doi": "10.62810/jss.v8i1.311",
+    "source": "https://jss.edu.af/jss/article/view/311",
+    "original": "https://jss.edu.af/jss/article/download/311/210/1243",
+    "keywords": [
+      "Disinterest",
+      "Exhaustion",
+      "Academic Performance",
+      "Burnout",
+      "Inefficacy"
+    ]
+  },
+  {
+    "id": "324",
+    "slug": "pilot-kabul-student-wellbeing",
+    "type": "ARTICLE",
+    "language": "fa-AF",
+    "title": "بررسی رابطه بین کیفیت زندگی، استرس، اضطراب و افسردگی در میان محصلین پوهنتون کابل",
+    "englishTitle": "Examining the Relationship Between Quality of Life, Stress, Anxiety, and Depression Among Kabul University Students",
+    "authors": [
+      {
+        "name": "مصطفی رضایی",
+        "citationName": "رضایی, مصطفی",
+        "department": "Pedagogy"
+      },
+      {
+        "name": "سید الیاس سادات",
+        "citationName": "سادات, سید الیاس",
+        "department": "Psychology"
+      },
+      {
+        "name": "عبدالراشد انوری",
+        "citationName": "انوری, عبدالراشد",
+        "department": "Psychology"
+      }
+    ],
+    "venue": "Journal of Social Sciences - Kabul University",
+    "year": 2025,
+    "volume": "8",
+    "issue": "1",
+    "pages": [
+      "45",
+      "61"
+    ],
+    "doi": "10.62810/jss.v8i1.324",
+    "source": "https://jss.edu.af/jss/article/view/324",
+    "original": "https://jss.edu.af/jss/article/download/324/206/1259",
+    "keywords": [
+      "Anxiety",
+      "Depression",
+      "Quality of life",
+      "Stress",
+      "Students"
+    ]
+  },
+  {
+    "id": "buolamwini18a",
+    "slug": "pilot-gender-shades",
+    "type": "CONFERENCE_PAPER",
+    "language": "en",
+    "title": "Gender Shades: Intersectional Accuracy Disparities in Commercial Gender Classification",
+    "authors": [
+      {
+        "name": "Joy Buolamwini",
+        "citationName": "Buolamwini, Joy"
+      },
+      {
+        "name": "Timnit Gebru",
+        "citationName": "Gebru, Timnit"
+      }
+    ],
+    "venue": "Proceedings of the 1st Conference on Fairness, Accountability and Transparency",
+    "year": 2018,
+    "volume": "81",
+    "pages": [
+      "77",
+      "91"
+    ],
+    "source": "https://proceedings.mlr.press/v81/buolamwini18a.html",
+    "publisher": "PMLR",
+    "series": "Proceedings of Machine Learning Research",
+    "editors": [
+      "Friedler, Sorelle A.",
+      "Wilson, Christo"
+    ],
+    "keywords": []
+  }
+]
